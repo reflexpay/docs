@@ -3,7 +3,7 @@
   "info": {
     "title": "Partner API",
     "version": "1.0.0",
-    "description": "OpenAPI spec for Partner Terminal and Transaction API"
+    "description": "OpenAPI spec for the Partner API"
   },
   "servers": [
     {
@@ -30,11 +30,80 @@
        "name": "Partner PayTag"
      },
      {
+       "name": "Partner Utility"
+     },
+     {
        "name": "Partner Wallet",
        "description": "Authenticated partner-owned wallet operations. Every wallet reference path accepts either the generated Reference or the partner-supplied ExternalReference. Revoked wallets are rejected except when repeating revocation."
      }
    ],
   "paths": {
+    "/partner/utility/bank-list": {
+      "get": {
+        "tags": ["Partner Utility"],
+        "summary": "List banks",
+        "description": "Returns banks with a nonempty bank code from the configured account enquiry provider. Sandbox uses the mock provider.",
+        "responses": {
+          "200": {
+            "description": "Bank list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/PartnerBank" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Invalid partner credentials" },
+          "403": { "description": "Partner does not have access to the current environment" }
+        },
+        "security": [{ "ClientIdHeader": [], "ApiKeyHeader": [] }]
+      }
+    },
+    "/partner/utility/validate-bank-account": {
+      "post": {
+        "tags": ["Partner Utility"],
+        "summary": "Validate a bank account",
+        "description": "Resolves an account number and bank code using the configured account enquiry provider. Sandbox uses the mock provider.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BankAccountLookupDto" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resolved bank account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/PartnerValidatedBankAccount" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid account lookup request" },
+          "401": { "description": "Invalid partner credentials" },
+          "403": { "description": "Partner does not have access to the current environment" }
+        },
+        "security": [{ "ClientIdHeader": [], "ApiKeyHeader": [] }]
+      }
+    },
     "/partner/terminal": {
       "get": {
         "tags": [
@@ -2089,6 +2158,24 @@
         "properties": {
           "accountNumber": { "type": "string", "example": "0123456789" },
           "bankCode": { "type": "string", "example": "044" }
+        }
+      },
+      "PartnerBank": {
+        "type": "object",
+        "required": ["BankName", "BankCode"],
+        "properties": {
+          "BankName": { "type": "string" },
+          "BankCode": { "type": "string" }
+        }
+      },
+      "PartnerValidatedBankAccount": {
+        "type": "object",
+        "required": ["AccountName", "AccountNumber", "BankName", "BankCode"],
+        "properties": {
+          "AccountName": { "type": "string" },
+          "AccountNumber": { "type": "string" },
+          "BankName": { "type": "string" },
+          "BankCode": { "type": "string" }
         }
       },
       "QrTransactionDto": {
