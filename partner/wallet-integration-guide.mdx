@@ -1,0 +1,297 @@
+---
+title: 'Wallet Integration Guide'
+description: 'Integrate partner wallet provisioning, funding, transfers, and reconciliation'
+---
+
+## What you will build
+
+This guide walks through a server-to-server integration that creates a
+partner-scoped customer wallet, credits and debits it, and reconciles the
+result. It also covers virtual accounts, withdrawals, and operational
+recovery. For field-by-field details, see the [Wallet API reference](/partner/wallet)
+and [OpenAPI specification](/openapi/partner.openapi.json).
+
+<Warning>
+    Call the Partner API from your backend, not directly from a browser or mobile
+    app. Keep API keys, webhook secrets, and BVNs out of client code, logs, URLs,
+    analytics, and support tickets. Authorize every customer action in your own
+    application before calling FLEX.
+</Warning>
+
+## Before you start
+
+1. Obtain your partner client ID and API key from FLEX. Ask FLEX to enable your
+partner for the intended environment and subscribe it to `wallet-service`.
+All `/partner/wallet` endpoints, including the partner PayTag wallet and
+history, require that subscription and environment access.
+2. Obtain the correct base URL and credentials for each environment. Published
+URLs are `https://staging-api.yourflexpay.com/v2`,
+`https://sandbox-api.yourflexpay.com/v2`, and
+`https://api.yourflexpay.com/v2` for production. Confirm your access and
+test data with FLEX before sending requests. Keep environment-specific
+references, balances, configuration, and results separate.
+3. Configure an HTTPS webhook endpoint and obtain the webhook signing secret.
+The integration's configured webhook secret is used when present; otherwise
+the partner client ID is used. See [Webhooks](/partner/webhooks) for the
+event format and delivery behavior.
+4. Ask FLEX which wallet is assigned to the `wallet-service` subscription and
+how to fund it in each environment. Confirm its currency, available balance,
+limits, and applicable fees before initiating a credit.
+
+<Warning>
+    The partner PayTag wallet returned by `GET /partner/wallet` is not necessarily
+    the wallet-service subscription wallet. Credits debit the subscription wallet;
+    debits credit it. They may share a wallet, but do not assume they do or use
+    the PayTag wallet's balance as proof that the subscription wallet is funded.
+</Warning>
+
+The Partner API uses `x-client-id` and `x-api-key` on each request. The legacy
+`r-partner-id` and `r-api-key` headers are also accepted. Examples below use
+shell environment variables for illustration; set them in a secure environment
+and never commit their values.
+
+```bash
+export FLEX_BASE_URL='https://staging-api.yourflexpay.com/v2'
+export FLEX_CLIENT_ID='YOUR_CLIENT_ID'
+export FLEX_API_KEY='YOUR_API_KEY'
+```
+
+Successful responses use `{ "status": true, "data": ... }`. `GET` and `PUT`
+operations below return HTTP `200`; `POST` operations return HTTP `201`, even
+when the transaction in `data` is not yet final. An operation with no result
+payload returns the success envelope without a wallet object.
+
+## 1. Check connectivity and set up records
+
+```bash
+curl --fail-with-body --silent --show-error \
+  "$FLEX_BASE_URL/partner/wallet" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY"
+```
+
+This returns the partner's NGN PayTag wallet, not a customer wallet or
+necessarily the subscription wallet. A `401` indicates a credential problem;
+`403` can indicate a missing subscription or unavailable environment. If the
+partner has no PayTag, this lookup cannot resolve its PayTag wallet; contact
+FLEX rather than assuming the subscription wallet is unavailable.
+
+In your database, keep a separate record for each customer and environment:
+your stable customer ID, wallet `ExternalReference`, generated wallet
+`Reference`, currency, lifecycle state, and the FLEX and external references
+for each transaction. Do not store API credentials or BVNs in these records.
+
+## 2. Create and retrieve a customer wallet
+
+Choose a stable, opaque external reference unique to your customer within the
+partner. Do not use a BVN, email address, or other sensitive identifier. The
+reference is trimmed, must be nonempty when supplied, and can contain at most
+255 characters. Send the required customer names for your onboarding flow;
+include a valid PayTag only if your customer needs PayTag-based transfers.
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST "$FLEX_BASE_URL/partner/wallet" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "reference": "customer-1001",
+    "currency": "NGN",
+    "kyc": {
+      "firstName": "Jane",
+      "lastName": "Doe"
+    }
+  }'
+```
+
+Read `data.Reference`, `data.ExternalReference`, and `data.Wallet` from the
+response and save them against the customer and environment. Look up the wallet
+with either its generated `Reference` or your `ExternalReference`:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  "$FLEX_BASE_URL/partner/wallet/customer-1001" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY"
+```
+
+For dynamic reference values, URL-encode the path segment. A lookup is scoped
+to the authenticated partner. A repeated create with the same external
+reference returns the existing **active** wallet; it does not update KYC or
+create a second wallet. An external reference belonging to a revoked or deleted
+wallet remains reserved. Use a new reference only when you intend to create a
+new wallet, and handle conflicting concurrent create requests by looking up the
+original reference before retrying.
+
+API wallet creation uses the current environment's wallet records.
+Use FLEX-approved test data and confirm the configured KYC provider before
+testing in sandbox.
+
+## 3. Complete KYC and enable funding
+
+If needed, supply a BVN during creation or attach one later:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X PUT "$FLEX_BASE_URL/partner/wallet/customer-1001/bvn" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"bvn": "12345678901"}'
+```
+
+The BVN above is a format example, not a usable test identity. Use
+FLEX-approved test data and transmit real BVNs only through your secure backend.
+The value must be an 11-digit string. BVN update rejects revoked wallets, wallets
+that already have a BVN, and BVNs already used by another wallet under the same
+partner. A successful verification upgrades the KYC profile and changes the
+wallet alias to the verified first and last names. The configured KYC provider
+must support the identity data used in each environment.
+
+For customer bank transfers into a wallet, request a static virtual account:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST "$FLEX_BASE_URL/partner/wallet/customer-1001/static-account" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY"
+```
+
+A BVN is required for a static account. Display the returned account details
+only after creation succeeds and the account is usable. Alternatively,
+`POST /partner/wallet/{reference}/dynamic-account` accepts a transaction
+payload and creates a temporary account; use the returned account and expiry
+information rather than assuming it remains valid indefinitely. Virtual account
+availability and successful incoming funding depend on the configured provider.
+Confirm credits using wallet transaction records and webhooks, not merely a
+customer's payment instruction.
+
+## 4. Credit and debit a wallet
+
+Confirm the subscription wallet is funded before a credit and that the customer
+wallet has sufficient available funds before a debit. Use the same currency
+throughout the flow and confirm fees and limits with FLEX. A balance displayed
+earlier does not guarantee that funds are still available at submission time.
+
+For each business operation, generate a unique, non-sensitive external
+transaction reference and persist it **before** sending the request. The
+reference is at most 100 characters. Use a positive numeric amount and omit
+`method` to use the default wallet payment method.
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST "$FLEX_BASE_URL/partner/wallet/customer-1001/credit" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "amount": 1000,
+    "currency": "NGN",
+    "reference": "credit-order-1001",
+    "comment": "Wallet funding"
+  }'
+```
+
+Credit moves funds **from the wallet-service subscription wallet to the
+customer wallet**. Debit moves funds in the opposite direction:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST "$FLEX_BASE_URL/partner/wallet/customer-1001/debit" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "amount": 250,
+    "currency": "NGN",
+    "reference": "debit-order-1002",
+    "comment": "Wallet debit"
+  }'
+```
+
+The response's `data` is a transaction detail, including FLEX `Reference`,
+`ExternalReference`, `Status`, `Amount`, and `Fee`. Persist it and show the
+customer the actual status. Do not mark an operation successful merely because
+the HTTP request returned `201`; wait for a `Successful` transaction or
+reconcile its final outcome.
+
+<Warning>
+    Transaction references are not a general idempotency guarantee. The service
+    rejects an existing external reference for the same source and destination; it
+    does not return the original result. Do not automatically retry a timed-out or
+    uncertain money movement with either a new reference or the same one.
+    Reconcile first and escalate unresolved cases to FLEX.
+</Warning>
+
+## 5. Reconcile requests and webhooks
+
+On success, record the FLEX transaction `Reference` and your
+`ExternalReference`. For uncertain responses, search the wallet's transaction
+list using your original external reference:
+
+```bash
+curl --fail-with-body --silent --show-error --get \
+  "$FLEX_BASE_URL/partner/wallet/customer-1001/transactions" \
+  -H "x-client-id: $FLEX_CLIENT_ID" \
+  -H "x-api-key: $FLEX_API_KEY" \
+  --data-urlencode 'reference=credit-order-1001' \
+  --data-urlencode 'limit=20' \
+  --data-urlencode 'offset=0'
+```
+
+Inspect `data.items`, `count`, `limit`, and `offset`; paginate when necessary.
+The `reference` filter can match a FLEX or external reference. The list also
+supports `search`, `type`, `status`, `startDate`, and `endDate` (`YYYYMMDD`);
+the accepted `currency` filter is not applied by this lookup. Correlate by
+wallet, direction, amount, and reference. An empty result immediately after a
+timeout is not proof that the request will never complete: keep the operation
+pending and investigate before sending another.
+
+For partner wallet credit/debit transfers, retrieve a particular transaction
+with `GET /partner/wallet/{reference}/transactions/{transactionReference}`.
+The individual lookup and reversal endpoints are restricted to
+`PARTNER_WALLET_TRANSFER` transactions associated with that wallet; do not
+assume they support every transaction listed by the wallet. Use the FLEX
+`Reference` for subsequent operations when available.
+
+Configure a webhook URL for `wallet.credited` and `wallet.debited`. Verify the
+`R-Signature` HMAC-SHA512 using the effective integration webhook secret before
+processing the payload. Preserve the request body as received for verification,
+compare signatures safely, and do not trust unverified payloads. Queue valid
+events durably, process them idempotently, and return `200` or `201` promptly;
+other responses and network errors are retried up to five delivery attempts.
+The top-level webhook `reference` identifies the wallet, not a unique delivery.
+Keep the verified payload and correlate it with the wallet, transaction, and
+event direction; distinguish genuinely different ledger entries before
+discarding duplicate deliveries. Reconcile periodically because delivery can
+ultimately fail.
+See [Webhooks](/partner/webhooks) for the payload and full delivery details.
+
+## 6. Optional customer operations
+
+| Need                      | Endpoint and precautions                                                                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Send to a PayTag          | `POST /partner/wallet/{reference}/p2p`: the source wallet needs a PayTag. Resolve the recipient using the [PayTag API](/partner/paytag), verify the recipient with the customer, and handle failed or pending transfers.                                                       |
+| Pay a QR                  | `POST /partner/wallet/{reference}/qr`: submit the original QR fields with their exact casing, including `Type` and `Amount`; the recipient wallet is resolved in NGN. Confirm the recipient and amount before submission.                                                      |
+| Link a withdrawal account | `POST /partner/wallet/{reference}/bank-account`: the wallet needs a BVN, the resolved bank account must match it, and an existing linked withdrawal account is not replaced.                                                                                                   |
+| Withdraw                  | `POST /partner/wallet/{reference}/withdraw`: link an account first and include a `metadata` object, for example `{"feeInclusive": true}`. Record and reconcile the transaction as with other money movements.                                                                  |
+| Reverse a transfer        | `POST /partner/wallet/{reference}/transactions/{transactionReference}/reverse`: reconcile the original first and confirm it is eligible. Record the separate reversal transaction and reconcile its outcome; do not assume all listed transaction types can be reversed here.  |
+| Revoke a wallet           | `POST /partner/wallet/{reference}/revoke`: revocation does not move its balance or release its external reference. Repeating revocation succeeds, but subsequent API operations on that reference reject the revoked wallet. Reconcile outstanding operations before revoking. |
+
+## Troubleshooting and launch checklist
+
+| Symptom                            | Action                                                                                                                                                                            |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`                              | Verify the partner credentials and their environment; keep them server-side.                                                                                                      |
+| `403`                              | Confirm environment access and an active `wallet-service` subscription with FLEX.                                                                                                 |
+| `400`                              | Check the response message, wallet state, BVN, amount, references, balance, and operation prerequisites. A duplicate transaction reference is not proof of success; reconcile it. |
+| `404`                              | Check the partner, environment, URL-encoded wallet reference, and transaction type. Individual transaction lookup only covers partner wallet transfers.                           |
+| Timeout, `5xx`, or missing webhook | Record the request as unresolved, search and reconcile by the original reference, and contact FLEX if the outcome remains unclear. Do not submit a replacement transfer blindly.  |
+
+Before going live, verify onboarding and reference recovery, approved KYC and
+virtual-account flows, subscription-wallet funding, small credit and debit
+transactions, transaction status handling, signed webhook verification,
+duplicate delivery, reconciliation after timeouts, reversal eligibility,
+revocation behavior, and environment separation. Set up monitoring and a support
+process for pending transactions, failed webhook deliveries, and discrepancies.

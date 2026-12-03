@@ -48,16 +48,20 @@ Each webhook request includes this header:
 The signature is generated from:
 
 - the raw JSON payload body
-- your partner `ClientID` as the signing secret
+- the integration's configured webhook secret, or your partner `ClientID`
+  when no webhook secret has been configured
 
 ### Signature Verification Example
 
 ```javascript
 import crypto from 'crypto';
 
-function verifyFlexWebhook(rawBody, receivedSignature, clientId) {
+function verifyFlexWebhook(rawBody, receivedSignature, webhookSecret) {
+  if (!/^[0-9a-f]{128}$/i.test(receivedSignature ?? '')) {
+    return false;
+  }
   const expectedSignature = crypto
-    .createHmac('sha512', clientId)
+    .createHmac('sha512', webhookSecret)
     .update(rawBody)
     .digest('hex');
 
@@ -70,6 +74,9 @@ function verifyFlexWebhook(rawBody, receivedSignature, clientId) {
 
 <Warning>
   Verify the signature before processing the webhook. Reject unsigned or invalidly signed webhook requests.
+  Keep the configured secret private and use the exact JSON request bytes.
+  When no secret is configured, the client ID is the legacy fallback; configure
+  a webhook secret for signature verification.
 </Warning>
 
 ## Common Webhook Envelope
@@ -304,4 +311,3 @@ R-Signature: <sha512-signature>
     Partner API schemas including webhook payload models
   </Card>
 </CardGroup>
-

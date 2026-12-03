@@ -1076,7 +1076,7 @@
       "put": {
         "tags": ["Partner Wallet"],
         "summary": "Update partner wallet BVN",
-        "description": "Verify and attach a BVN to an active partner-owned wallet, update its KYC profile and set the core wallet alias to the verified first and last names. Unavailable in sandbox mode.",
+        "description": "Verify and attach a BVN to an active partner-owned wallet, update its KYC profile and set the core wallet alias to the verified first and last names.",
         "parameters": [
           {
             "name": "reference",
@@ -1116,8 +1116,7 @@
           "400": { "description": "Invalid, duplicate or existing BVN, or revoked wallet" },
           "401": { "description": "Invalid partner credentials" },
           "403": { "description": "Wallet-service subscription is not enabled" },
-          "404": { "description": "Wallet or silver KYC profile not found" },
-          "503": { "description": "BVN updates are unavailable in sandbox mode" }
+          "404": { "description": "Wallet or silver KYC profile not found" }
         },
         "security": [{ "ClientIdHeader": [], "ApiKeyHeader": [] }]
       }

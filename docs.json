@@ -47,7 +47,8 @@
               "partner/transaction",
               "partner/paytag",
               "partner/wallet",
-              "partner/webhooks"
+              "partner/webhooks",
+              "partner/wallet-integration-guide"
             ]
           },
           {
