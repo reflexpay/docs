@@ -34,7 +34,7 @@
      },
      {
        "name": "Partner Wallet",
-       "description": "Authenticated partner-owned wallet operations. Every wallet reference path accepts either the generated Reference or the partner-supplied ExternalReference. Revoked wallets are rejected except when repeating revocation."
+       "description": "Requires partner API credentials, access to the current mode, and an active wallet-service product subscription. Every wallet reference path accepts either the generated Reference or the partner-supplied ExternalReference. Revoked wallets are rejected except when repeating revocation. Credit and debit use the wallet-service subscription wallet, not necessarily the partner PayTag wallet."
      }
    ],
   "paths": {
@@ -925,13 +925,19 @@
           "Partner Wallet"
         ],
         "summary": "Get partner wallet",
+        "description": "Retrieve the authenticated partner's PayTag wallet. Requires an active wallet-service product subscription.",
         "responses": {
           "200": {
             "description": "Partner wallet",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Wallet"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/Wallet" }
+                  }
                 }
               }
             }
@@ -961,12 +967,17 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Partner scoped wallet created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PartnerWallet"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/PartnerWallet" }
+                  }
                 }
               }
             }
@@ -978,6 +989,44 @@
             "ApiKeyHeader": []
           }
         ]
+      }
+    },
+    "/partner/wallet/history": {
+      "get": {
+        "tags": ["Partner Wallet"],
+        "summary": "Get partner PayTag wallet history",
+        "description": "Retrieve paginated ledger history for the authenticated partner's PayTag wallet. The history query applies type and status filters; other TransactionFilter fields are accepted but are not used by this history lookup.",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "type", "in": "query", "description": "Transaction type.", "schema": { "type": "string" } },
+          { "name": "status", "in": "query", "schema": { "$ref": "#/components/schemas/TransactionStatus" } },
+          { "name": "reference", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } },
+          { "name": "currency", "in": "query", "schema": { "$ref": "#/components/schemas/WalletCurrency" } },
+          { "name": "startDate", "in": "query", "schema": { "type": "string", "description": "Date in YYYYMMDD format." } },
+          { "name": "endDate", "in": "query", "schema": { "type": "string", "description": "Date in YYYYMMDD format." } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated wallet history in the standard success envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/PaginatedWalletHistoryResponse" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Invalid partner credentials" },
+          "403": { "description": "Wallet-service subscription is not enabled" }
+        },
+        "security": [{ "ClientIdHeader": [], "ApiKeyHeader": [] }]
       }
     },
     "/partner/wallet/{reference}": {
@@ -1004,7 +1053,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PartnerWallet"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/PartnerWallet" }
+                  }
                 }
               }
             }
@@ -1016,6 +1070,56 @@
             "ApiKeyHeader": []
           }
         ]
+      }
+    },
+    "/partner/wallet/{reference}/bvn": {
+      "put": {
+        "tags": ["Partner Wallet"],
+        "summary": "Update partner wallet BVN",
+        "description": "Verify and attach a BVN to an active partner-owned wallet, update its KYC profile and set the core wallet alias to the verified first and last names. Unavailable in sandbox mode.",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "description": "Generated wallet Reference or partner-supplied ExternalReference",
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["bvn"],
+                "properties": {
+                  "bvn": { "type": "string", "pattern": "^[0-9]{11}$", "example": "12345678901" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "BVN updated; no wallet payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status"],
+                  "properties": { "status": { "type": "boolean", "enum": [true] } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid, duplicate or existing BVN, or revoked wallet" },
+          "401": { "description": "Invalid partner credentials" },
+          "403": { "description": "Wallet-service subscription is not enabled" },
+          "404": { "description": "Wallet or silver KYC profile not found" },
+          "503": { "description": "BVN updates are unavailable in sandbox mode" }
+        },
+        "security": [{ "ClientIdHeader": [], "ApiKeyHeader": [] }]
       }
     },
     "/partner/wallet/{reference}/revoke": {
@@ -1202,7 +1306,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PartnerWalletSummaryResponse"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/PartnerWalletSummaryResponse" }
+                  }
                 }
               }
             }
@@ -1221,7 +1330,8 @@
         "tags": [
           "Partner Wallet"
         ],
-        "summary": "Debit referenced wallet into partner wallet",
+        "summary": "Debit referenced wallet into the wallet-service subscription wallet",
+        "description": "Transfers from the active referenced wallet to the wallet-service subscription wallet, which may differ from the partner's PayTag wallet.",
         "parameters": [
           {
             "name": "reference",
@@ -1244,12 +1354,17 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Wallet transaction detail",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletTransactionDetail"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletTransactionDetail" }
+                  }
                 }
               }
             }
@@ -1268,7 +1383,8 @@
         "tags": [
           "Partner Wallet"
         ],
-        "summary": "Credit referenced wallet from partner wallet",
+        "summary": "Credit referenced wallet from the wallet-service subscription wallet",
+        "description": "Transfers from the wallet-service subscription wallet to the active referenced wallet. The subscription wallet may differ from the partner's PayTag wallet.",
         "parameters": [
           {
             "name": "reference",
@@ -1291,12 +1407,17 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Wallet transaction detail",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletTransactionDetail"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletTransactionDetail" }
+                  }
                 }
               }
             }
@@ -1328,12 +1449,17 @@
           }
         ],
         "responses": {
-          "200": {
+          "201": {
             "description": "Static virtual account",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletStaticVirtualAccount"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletStaticVirtualAccount" }
+                  }
                 }
               }
             }
@@ -1375,12 +1501,17 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Dynamic virtual account",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletDynamicVirtualAccount"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletDynamicVirtualAccount" }
+                  }
                 }
               }
             }
@@ -1422,12 +1553,17 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Wallet transaction detail",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletTransactionDetail"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletTransactionDetail" }
+                  }
                 }
               }
             }
@@ -1495,8 +1631,17 @@
             }
           },
           {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Transaction type code"
+          },
+          {
             "name": "currency",
             "in": "query",
+            "description": "Accepted by the filter DTO but not applied by this transaction lookup.",
             "schema": {
               "$ref": "#/components/schemas/WalletCurrency"
             }
@@ -1524,7 +1669,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PaginatedWalletTransactionResponse"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/PaginatedWalletTransactionResponse" }
+                  }
                 }
               }
             }
@@ -1570,7 +1720,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletTransactionDetail"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletTransactionDetail" }
+                  }
                 }
               }
             }
@@ -1611,12 +1766,17 @@
           }
         ],
         "responses": {
-          "200": {
+          "201": {
             "description": "Reversal transaction detail",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WalletTransactionDetail"
+                  "type": "object",
+                  "required": ["status", "data"],
+                  "properties": {
+                    "status": { "type": "boolean", "enum": [true] },
+                    "data": { "$ref": "#/components/schemas/WalletTransactionDetail" }
+                  }
                 }
               }
             }
@@ -2243,9 +2403,6 @@
       },
       "CreatePartnerWalletDto": {
         "type": "object",
-        "required": [
-          "kyc"
-        ],
         "properties": {
           "currency": {
             "$ref": "#/components/schemas/WalletCurrency"
@@ -2361,6 +2518,33 @@
           "Status": {
             "type": "string"
           }
+        }
+      },
+      "PaginatedWalletHistoryResponse": {
+        "type": "object",
+        "required": ["items", "count", "limit", "offset"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WalletHistory" }
+          },
+          "count": { "type": "integer" },
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" }
+        }
+      },
+      "WalletHistory": {
+        "type": "object",
+        "description": "A ledger entry. Related transaction and operation details are included when loaded.",
+        "properties": {
+          "ID": { "type": "integer" },
+          "CreatedAt": { "type": "string", "format": "date-time" },
+          "UpdatedAt": { "type": "string", "format": "date-time" },
+          "Amount": { "type": "number" },
+          "OpeningBalance": { "type": "number" },
+          "ClosingBalance": { "type": "number" },
+          "Operation": { "type": "object", "additionalProperties": true },
+          "Transaction": { "type": "object", "additionalProperties": true }
         }
       },
       "PaginatedWalletTransactionResponse": {

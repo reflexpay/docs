@@ -11,12 +11,14 @@ Each wallet reference represents a user identity mapped into your institution co
 These endpoints support:
 
 - Retrieving your authenticated partner wallet
+- Retrieving its ledger history
 - Creating a partner-scoped wallet with KYC information
 - Retrieving the wallet profile by reference
+- Updating an existing wallet's BVN
 - Revoking a partner-scoped wallet
 - Viewing the wallet transaction summary
-- Debiting the referenced wallet into your partner wallet
-- Crediting the referenced wallet from your partner wallet
+- Debiting the referenced wallet into your wallet-service subscription wallet
+- Crediting the referenced wallet from your wallet-service subscription wallet
 - Sending P2P transfers from a referenced wallet to a PayTag recipient
 - Paying a QR code from a referenced wallet
 - Linking a withdrawal bank account and withdrawing funds
@@ -26,10 +28,18 @@ These endpoints support:
 - Reversing an earlier wallet transaction by reference
 
 <Note>
-  All wallet endpoints require **partner authentication** headers:
+  All wallet endpoints require access to the current environment, an active
+  `wallet-service` product subscription, and **partner authentication** headers:
   - `x-client-id`
   - `x-api-key`
+
+  The legacy headers `r-partner-id` and `r-api-key` are also accepted.
+  An unavailable subscription or environment returns HTTP `403`.
 </Note>
+
+Unless otherwise noted, response examples below show the `data` field of the
+standard `{ "status": true, "data": ... }` response envelope. POST endpoints
+return HTTP `201`; GET and PUT endpoints return HTTP `200`.
 
 <Note>
   Successful wallet movements generate partner webhook callbacks: `wallet.debited` and `wallet.credited`. See the [Webhooks](/partner/webhooks) page for payloads and signature verification.
@@ -41,11 +51,17 @@ These endpoints support:
   <Card title="Get Partner Wallet" icon="building">
     `GET /partner/wallet` - Fetch the authenticated partner wallet tied to your API credentials
   </Card>
+  <Card title="Partner Wallet History" icon="list">
+    `GET /partner/wallet/history` - Retrieve the partner PayTag wallet's ledger history
+  </Card>
   <Card title="Create Wallet" icon="circle-plus">
     `POST /partner/wallet` - Provision a partner-scoped wallet with KYC information
   </Card>
   <Card title="Get Wallet" icon="wallet">
     `GET /partner/wallet/{reference}` - Fetch a partner-scoped wallet by reference
+  </Card>
+  <Card title="Update Wallet BVN" icon="id-card">
+    `PUT /partner/wallet/{reference}/bvn` - Verify and attach a BVN to a scoped wallet
   </Card>
   <Card title="Wallet Summary" icon="chart-line">
     `GET /partner/wallet/{reference}/summary` - Retrieve inflow/outflow summary
@@ -63,10 +79,10 @@ These endpoints support:
     `POST /partner/wallet/{reference}/withdraw` - Withdraw funds to the wallet bank account
   </Card>
   <Card title="Debit Wallet" icon="arrow-down-wide-short">
-    `POST /partner/wallet/{reference}/debit` - Move funds from the referenced wallet into your partner wallet
+    `POST /partner/wallet/{reference}/debit` - Move funds into the wallet-service subscription wallet
   </Card>
   <Card title="Credit Wallet" icon="arrow-up-wide-short">
-    `POST /partner/wallet/{reference}/credit` - Move funds from your partner wallet into the referenced wallet
+    `POST /partner/wallet/{reference}/credit` - Move funds from the wallet-service subscription wallet
   </Card>
   <Card title="P2P Transfer" icon="paper-plane">
     `POST /partner/wallet/{reference}/p2p` - Transfer funds from the referenced wallet to a PayTag recipient
@@ -138,8 +154,32 @@ Returns the authenticated `Wallet` ledger for your partner context, not the `Par
 ```
 
 <Note>
-  Use this endpoint when you need the wallet currently attached to your partner account itself. Use `GET /partner/wallet/{reference}` to retrieve a customer-scoped `PartnerWallet` that was provisioned under your institution context.
+  This is the partner's PayTag wallet, which may differ from the wallet-service
+  subscription wallet used for credit and debit. Use `GET /partner/wallet/{reference}`
+  to retrieve a customer-scoped `PartnerWallet`.
 </Note>
+
+---
+
+## Get Partner Wallet History
+
+**Endpoint**: `GET /partner/wallet/history`
+
+Retrieve paginated ledger entries for the authenticated partner's PayTag
+wallet. `limit` and `offset` control pagination; `type` and `status` filter the
+related transactions. Other `TransactionFilter` fields are accepted but are not
+applied by this history lookup.
+
+```bash cURL
+curl --request GET \
+  --url 'https://staging-api.yourflexpay.com/v2/partner/wallet/history?limit=20&offset=0&status=Successful' \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key'
+```
+
+The response's `data` contains `items`, `count`, `limit`, and `offset`. History
+items contain ledger amounts, opening and closing balances, and loaded operation
+and transaction details.
 
 ---
 
@@ -155,8 +195,9 @@ Create a new partner-scoped `PartnerWallet` mapping with customer KYC informatio
 |-------|------|----------|-------------|
 | currency | string | No | Wallet currency (`NGN` or `FP`) |
 | reference | string | No | External reference unique per partner; trimmed, 1-255 characters |
-| kyc.firstName | string | Yes | Customer first name |
-| kyc.lastName | string | Yes | Customer last name |
+| kyc | object | No | Customer KYC details |
+| kyc.firstName | string | When KYC is supplied | Customer first name |
+| kyc.lastName | string | When KYC is supplied | Customer last name |
 | kyc.otherName | string | No | Customer other/middle name |
 | kyc.tag | string | No | PayTag to create for this wallet |
 | kyc.bvn | string | No | BVN used to enrich KYC and assign the Silver KYC profile |
@@ -269,6 +310,29 @@ curl --request GET \
 
 ---
 
+## Update Wallet BVN
+
+**Endpoint**: `PUT /partner/wallet/{reference}/bvn`
+
+Attach a verified 11-digit BVN to an active partner-owned wallet:
+
+```bash cURL
+curl --request PUT \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/bvn \
+  --header 'Content-Type: application/json' \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key' \
+  --data '{"bvn": "12345678901"}'
+```
+
+The wallet must not already have a BVN, and the BVN must not be used by another
+wallet belonging to the partner. Verification updates the KYC profile and the
+core wallet alias using the verified first and last names in one transaction.
+Success returns HTTP `200` with `{"status": true}` and no wallet payload.
+This operation is unavailable in sandbox mode and returns `503`.
+
+---
+
 ## Revoke Wallet
 
 **Endpoint**: `POST /partner/wallet/{reference}/revoke`
@@ -372,7 +436,7 @@ curl --request POST \
   }'
 ```
 
-`metadata.feeInclusive` defaults to `true` when omitted. Returns HTTP `201`
+Include a `metadata` object; its `feeInclusive` field defaults to `true` when omitted. Returns HTTP `201`
 with the withdrawal transaction detail in the standard
 `{ "status": true, "data": ... }` envelope.
 
@@ -418,7 +482,8 @@ curl --request GET \
 
 ## Debit Wallet
 
-Debit the referenced wallet and move the value into your partner wallet.
+Debit the referenced wallet and move the value into your wallet-service
+subscription wallet.
 
 **Endpoint**: `POST /partner/wallet/{reference}/debit`
 
@@ -462,7 +527,9 @@ Returns a wallet transaction detail object containing `Reference`, `Status`, `Am
 
 ## Credit Wallet
 
-Credit the referenced wallet from your partner wallet balance.
+Credit the referenced wallet from your wallet-service subscription wallet.
+This wallet can differ from the partner PayTag wallet returned by
+`GET /partner/wallet`.
 
 **Endpoint**: `POST /partner/wallet/{reference}/credit`
 
@@ -562,7 +629,7 @@ Create a dynamic (temporary) virtual account linked to the referenced wallet.
 
 **Request Body**:
 
-Uses the same payload as debit/credit (`WalletTransferDto`) to define amount, reference, and metadata.
+Uses the same transaction payload as debit/credit to define amount, reference, and metadata.
 
 ### Request Example
 
@@ -634,8 +701,10 @@ Retrieve paginated transactions for a referenced partner wallet.
 
 - `limit`, `offset`
 - `search`, `reference`
-- `status`, `currency`
+- `status`, `type`
 - `startDate`, `endDate` (format: `YYYYMMDD`)
+
+The `currency` query field is accepted but not applied by this transaction lookup.
 
 ### Request Example
 
@@ -725,8 +794,10 @@ Returns a wallet transaction detail object for the generated reversal transactio
 |-------------|-------------|
 | `400` | Invalid request, revoked wallet, inactive creation reference, invalid QR, account already linked, BVN mismatch, or unsupported reversal target |
 | `401` | Invalid partner credentials |
+| `403` | Wallet-service subscription or current environment is unavailable |
 | `404` | Wallet reference or transaction reference not found |
 | `500` | Unexpected server error |
+| `503` | BVN updates are unavailable in sandbox mode |
 
 ## Best Practices
 
@@ -762,4 +833,3 @@ Returns a wallet transaction detail object for the generated reversal transactio
     Complete machine-readable API schema
   </Card>
 </CardGroup>
-
