@@ -17,6 +17,8 @@ These endpoints support:
 - Creating a partner-scoped wallet with KYC information
 - Retrieving the wallet profile by reference
 - Updating an existing wallet's BVN
+- Updating an existing wallet's NIN and address
+- Creating a PayTag for an existing wallet
 - Revoking a partner-scoped wallet
 - Viewing the wallet transaction summary
 - Debiting the referenced wallet into your wallet-service subscription wallet
@@ -44,7 +46,9 @@ standard `{ "status": true, "data": ... }` response envelope. POST endpoints
 return HTTP `201`; GET and PUT endpoints return HTTP `200`.
 
 <Note>
-  Successful wallet movements generate partner webhook callbacks: `wallet.debited` and `wallet.credited`. See the [Webhooks](/partner/webhooks) page for payloads and signature verification.
+  Wallet movements generate a `wallet.posting` partner webhook containing the
+  wallet, transaction, and grouped ledger entries. See the [Webhooks](/partner/webhooks)
+  page for payloads and signature verification.
 </Note>
 
 ## Wallet Endpoints
@@ -54,7 +58,7 @@ return HTTP `201`; GET and PUT endpoints return HTTP `200`.
     `GET /partner/wallet` - Fetch the authenticated partner wallet tied to your API credentials
   </Card>
   <Card title="Partner Wallet History" icon="list">
-    `GET /partner/wallet/history` - Retrieve the partner PayTag wallet's ledger history
+    `GET /partner/wallet/history` - Retrieve the wallet-service account's ledger history
   </Card>
   <Card title="Create Wallet" icon="circle-plus">
     `POST /partner/wallet` - Provision a partner-scoped wallet with KYC information
@@ -64,6 +68,15 @@ return HTTP `201`; GET and PUT endpoints return HTTP `200`.
   </Card>
   <Card title="Update Wallet BVN" icon="id-card">
     `PUT /partner/wallet/{reference}/bvn` - Verify and attach a BVN to a scoped wallet
+  </Card>
+  <Card title="Update Wallet NIN" icon="id-card">
+    `PUT /partner/wallet/{reference}/nin` - Verify and attach an 11-digit NIN
+  </Card>
+  <Card title="Update Wallet Address" icon="location-dot">
+    `PUT /partner/wallet/{reference}/address` - Update the address and optional utility document
+  </Card>
+  <Card title="Create Wallet PayTag" icon="tag">
+    `POST /partner/wallet/{reference}/paytag` - Create a PayTag for an existing wallet
   </Card>
   <Card title="Wallet Summary" icon="chart-line">
     `GET /partner/wallet/{reference}/summary` - Retrieve inflow/outflow summary
@@ -110,8 +123,9 @@ return HTTP `201`; GET and PUT endpoints return HTTP `200`.
 
 ## Get Partner Wallet
 
-Retrieve the wallet owned by the authenticated partner.
-This endpoint does not require a wallet reference because the wallet ledger is resolved directly from your partner credentials.
+Retrieve the wallet linked to the authenticated partner's wallet-service account.
+This endpoint does not require a wallet reference because the account is resolved
+from your partner credentials and wallet-service subscription.
 
 **Endpoint**: `GET /partner/wallet`
 
@@ -156,8 +170,8 @@ Returns the authenticated `Wallet` ledger for your partner context, not the `Par
 ```
 
 <Note>
-  This is the partner's PayTag wallet, which may differ from the wallet-service
-  subscription wallet used for credit and debit. Use `GET /partner/wallet/{reference}`
+  This is the wallet-service account wallet used for credit and debit.
+  Use `GET /partner/wallet/{reference}`
   to retrieve a customer-scoped `PartnerWallet`.
 </Note>
 
@@ -167,8 +181,8 @@ Returns the authenticated `Wallet` ledger for your partner context, not the `Par
 
 **Endpoint**: `GET /partner/wallet/history`
 
-Retrieve paginated ledger entries for the authenticated partner's PayTag
-wallet. `limit` and `offset` control pagination; `type` and `status` filter the
+Retrieve paginated ledger entries for the authenticated partner's wallet-service
+account wallet. `limit` and `offset` control pagination; `type` and `status` filter the
 related transactions. Other `TransactionFilter` fields are accepted but are not
 applied by this history lookup.
 
@@ -197,18 +211,22 @@ Create a new partner-scoped `PartnerWallet` mapping with customer KYC informatio
 |-------|------|----------|-------------|
 | currency | string | No | Wallet currency (`NGN` or `FP`) |
 | reference | string | No | External reference unique per partner; trimmed, 1-255 characters |
+| tag | string | No | PayTag to create for this wallet |
+| bvn | string | No | Exactly 11 digits; used to enrich KYC and assign the Silver KYC profile |
+| nin | string | No | Customer NIN, exactly 11 digits |
+| address | object | No | Customer address details |
+| address.address | string | When address is supplied | Trimmed, nonempty address, maximum 255 characters |
+| address.country, address.state, address.city, address.lga, address.landmark | string | No | Additional address details |
+| address.utility | object | No | Utility document with optional `url` and `base64` strings |
 | kyc | object | No | Customer KYC details |
 | kyc.firstName | string | When KYC is supplied | Customer first name |
 | kyc.lastName | string | When KYC is supplied | Customer last name |
 | kyc.otherName | string | No | Customer other/middle name |
-| kyc.tag | string | No | PayTag to create for this wallet |
-| kyc.bvn | string | No | BVN used to enrich KYC and assign the Silver KYC profile |
-| kyc.email | string | No | Customer email |
-| kyc.phone | string | No | Customer phone number |
+| kyc.email | string | When KYC is supplied | Customer email |
+| kyc.phone | string | When KYC is supplied | Customer phone number |
 | kyc.dateOfBirth | string | No | Customer date of birth |
 | kyc.imageUrl | string | No | Customer profile image URL |
-| kyc.gender | string | No | `Male` or `Female` |
-| kyc.address | string | No | Customer address |
+| kyc.gender | string | When KYC is supplied | `Male` or `Female` |
 
 When a BVN is supplied, verified first name, last name, other name, gender,
 date of birth, and profile image replace the supplied KYC values. The underlying
@@ -226,10 +244,22 @@ curl --request POST \
   --data '{
     "currency": "NGN",
     "reference": "customer-123",
+    "address": {
+      "address": "12 Example Street",
+      "country": "Nigeria",
+      "state": "Lagos",
+      "city": "Lagos",
+      "utility": {
+        "url": "https://example.com/utility.pdf"
+      }
+    },
     "kyc": {
       "firstName": "Jane",
       "lastName": "Doe",
-      "otherName": "A"
+      "otherName": "A",
+      "email": "jane@example.com",
+      "phone": "08012345678",
+      "gender": "Female"
     }
   }'
 ```
@@ -331,6 +361,101 @@ The wallet must not already have a BVN, and the BVN must not be used by another
 wallet belonging to the partner. Verification updates the KYC profile and the
 core wallet alias using the verified first and last names in one transaction.
 Success returns HTTP `200` with `{"status": true}` and no wallet payload.
+
+---
+
+## Update Wallet NIN
+
+**Endpoint**: `PUT /partner/wallet/{reference}/nin`
+
+Attach a verified NIN using a required 11-digit string:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| nin | string | Yes | Exactly 11 digits; keep it as a string to preserve leading zeros |
+
+```bash cURL
+curl --request PUT \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/nin \
+  --header 'Content-Type: application/json' \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key' \
+  --data '{"nin": "12345678901"}'
+```
+
+The NIN must match the wallet holder's name. Wallets with an existing NIN,
+or a NIN already used by another wallet belonging to the partner, are rejected.
+Success returns HTTP `200` with `{"status": true}` and no wallet payload.
+Invalid or duplicate NINs, name mismatches, and revoked wallets return `400`.
+Unknown wallet references return `404`.
+
+---
+
+## Update Wallet Address
+
+**Endpoint**: `PUT /partner/wallet/{reference}/address`
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| address | string | Yes | Trimmed, nonempty address, maximum 255 characters |
+| country, state, city, lga, landmark | string | No | Additional address details |
+| utility | object | No | Utility document with optional `url` and `base64` strings |
+
+```bash cURL
+curl --request PUT \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/address \
+  --header 'Content-Type: application/json' \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key' \
+  --data '{
+    "address": "12 Example Street",
+    "country": "Nigeria",
+    "state": "Lagos",
+    "city": "Lagos",
+    "utility": {
+      "url": "https://example.com/utility.pdf"
+    }
+  }'
+```
+
+Stores or replaces the wallet address details. Success returns HTTP `200`
+with `{"status": true}` and no wallet payload.
+This endpoint uses the same address fields as the create-wallet request's
+`address` object, but sends them directly at the request body's top level.
+Attach a document using the optional `utility` object.
+Invalid address details or revoked wallets return `400`. Unknown wallet
+references return `404`.
+
+---
+
+## Create Wallet PayTag
+
+**Endpoint**: `POST /partner/wallet/{reference}/paytag`
+
+Create a PayTag for a wallet that does not already have one. The required `tag`
+must be valid, trimmed, nonempty, and at most 255 characters.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| tag | string | Yes | Valid, trimmed, nonempty PayTag, maximum 255 characters |
+
+```bash cURL
+curl --request POST \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/paytag \
+  --header 'Content-Type: application/json' \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key' \
+  --data '{"tag": "janedoe"}'
+```
+
+Success returns HTTP `201` with the created `PayTag` in the standard response
+envelope's `data`. An existing PayTag cannot be replaced using this endpoint.
+The wallet reference may be its generated `Reference` or your creation-time
+`ExternalReference`.
+
+Invalid or unavailable tags, wallets with an existing PayTag, and revoked
+wallets return `400`. Unknown wallet references return `404`. Partner API
+credentials and a wallet-service subscription are required.
 
 ---
 
@@ -496,10 +621,12 @@ subscription wallet.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| amount | number | Yes | Amount to debit |
-| comment | string | No | Transfer narration |
-| reference | string | No | Your external reference |
+| amount | number | Yes | Amount to debit, maximum 999999999 |
+| comment | string | No | Transfer narration, maximum 250 characters |
+| reference | string | No | Your external reference, maximum 100 characters |
 | currency | string | No | Wallet currency, e.g. `NGN` |
+| method | string | No | Payment method |
+| category | string | No | Transaction category |
 | metadata | object | No | Additional metadata |
 
 ### Request Example
@@ -528,9 +655,8 @@ Returns a wallet transaction detail object containing `Reference`, `Status`, `Am
 
 ## Credit Wallet
 
-Credit the referenced wallet from your wallet-service subscription wallet.
-This wallet can differ from the partner PayTag wallet returned by
-`GET /partner/wallet`.
+Credit the referenced wallet from your wallet-service account wallet,
+returned by `GET /partner/wallet`.
 
 **Endpoint**: `POST /partner/wallet/{reference}/credit`
 
@@ -588,6 +714,9 @@ Transfer funds from the referenced partner wallet to a recipient identified by P
 | metadata | object | No | Additional metadata |
 | hostId | number | No | Optional source host context |
 | recipientHostId | number | No | Optional recipient host context |
+
+P2P requests also accept the optional `method` and `category` transaction fields.
+The amount, comment, and reference limits are the same as for debit requests.
 
 <Note>
   The `recipient` value is resolved through the PayTag directory and may refer to a tag outside the local FLEX tag set. Use the exact canonical tag returned from the PayTag search or resolve endpoints.
@@ -703,7 +832,12 @@ Retrieve paginated transactions for a referenced partner wallet.
 - `limit`, `offset`
 - `search`, `reference`
 - `status`, `type`
-- `startDate`, `endDate` (format: `YYYYMMDD`)
+- `startDate`, `endDate` (ISO dates such as `2026-12-05`, or ISO timestamps)
+
+Date-only ranges cover the whole day in Lagos time. Timestamps with `Z` or an
+explicit offset retain their exact instant; timestamps without an offset are
+interpreted as Lagos time. For example, `2026-12-05T10:00:00+01:00` corresponds
+to `2026-12-05T09:00:00Z`. URL-encode `+` as `%2B` in query parameters.
 
 The `currency` query field is accepted but not applied by this transaction lookup.
 

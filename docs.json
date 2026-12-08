@@ -91,6 +91,17 @@
             "openapi": "openapi/miscellaneous.openapi.json"
           }
         ]
+      },
+      {
+        "tab": "Changelog",
+        "groups": [
+          {
+            "group": "Partner API",
+            "pages": [
+              "partner/changelog"
+            ]
+          }
+        ]
       }
     ],
     "global": {

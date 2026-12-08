@@ -1,6 +1,6 @@
 ---
 title: 'Webhooks'
-description: 'Partner webhook events for transaction status and wallet debit/credit notifications'
+description: 'Partner webhook events for transaction status and wallet postings'
 ---
 
 ## Overview
@@ -10,8 +10,7 @@ FLEX can send webhook notifications to a partner-configured webhook URL whenever
 For the Partner API, the current webhook events are:
 
 - `transaction.status` — sent for successful partner gateway or terminal transaction flows
-- `wallet.debited` — sent when a partner-scoped wallet is debited
-- `wallet.credited` — sent when a partner-scoped wallet is credited
+- `wallet.posting` — sent with grouped debit or credit ledger entries for a partner-scoped wallet
 
 These webhooks allow you to:
 
@@ -85,11 +84,13 @@ All partner webhooks use the same top-level structure:
 
 ```json
 {
-  "event": "wallet.credited",
+  "event": "wallet.posting",
   "reference": "PW-ABC123",
   "data": {
-    "Amount": 5000,
-    "Operation": "Credit",
+    "Wallet": {
+      "Reference": "PW-ABC123",
+      "ExternalReference": "customer-123"
+    },
     "Transaction": {
       "Amount": 5000,
       "Fee": 0,
@@ -98,9 +99,15 @@ All partner webhooks use the same top-level structure:
       "ExternalReference": "PARTNER-CREDIT-2042",
       "Comment": "Incentive payout"
     },
-    "OpeningBalance": 10000,
-    "ClosingBalance": 15000,
-    "CreatedAt": "2026-09-01T13:05:00.000Z"
+    "Histories": [
+      {
+        "Amount": 5000,
+        "Operation": "Credit",
+        "OpeningBalance": 10000,
+        "ClosingBalance": 15000,
+        "CreatedAt": "2026-09-01T13:05:00.000Z"
+      }
+    ]
   }
 }
 ```
@@ -109,7 +116,7 @@ All partner webhooks use the same top-level structure:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `event` | string | Event name such as `transaction.status`, `wallet.debited`, or `wallet.credited` |
+| `event` | string | `transaction.status` or `wallet.posting` |
 | `reference` | string | Event reference for correlation. For wallet events, this is the partner wallet reference; for partner transaction events, this is the partner transaction reference |
 | `data` | object | Event payload |
 
@@ -180,26 +187,28 @@ Use this webhook to:
 
 ---
 
-## Event: `wallet.debited`
+## Event: `wallet.posting`
 
-This event is sent when value moves **out of** a partner-scoped wallet.
+This event groups the ledger entries for a transaction on a partner-scoped wallet.
+Negative history amounts represent debits; positive amounts represent credits.
 
 ### When it is sent
 
-Typical cases include:
-
-- a partner wallet debit request
-- any wallet history entry where the amount is negative
+After a wallet posting, one webhook is dispatched per transaction and wallet
+with all the associated ledger entries. The payload contains `Wallet`,
+`Transaction`, and `Histories`.
 
 ### Payload Example
 
 ```json
 {
-  "event": "wallet.debited",
+  "event": "wallet.posting",
   "reference": "PW-ABC123",
   "data": {
-    "Amount": -5000,
-    "Operation": "Debit",
+    "Wallet": {
+      "Reference": "PW-ABC123",
+      "ExternalReference": "customer-123"
+    },
     "Transaction": {
       "Amount": 5000,
       "Fee": 0,
@@ -208,9 +217,15 @@ Typical cases include:
       "ExternalReference": "PARTNER-DEBIT-1001",
       "Comment": "Cash-out at agent"
     },
-    "OpeningBalance": 15000,
-    "ClosingBalance": 10000,
-    "CreatedAt": "2026-09-01T13:02:00.000Z"
+    "Histories": [
+      {
+        "Amount": -5000,
+        "Operation": "Debit",
+        "OpeningBalance": 15000,
+        "ClosingBalance": 10000,
+        "CreatedAt": "2026-09-01T13:02:00.000Z"
+      }
+    ]
   }
 }
 ```
@@ -219,55 +234,12 @@ Typical cases include:
 
 Use this webhook to:
 
-- update available balance in your institution-facing systems
-- attach the wallet movement to your internal transfer or agent operation
-- trigger operational alerts for large-value debits
+- reconcile all entries in `data.Histories` against your internal ledger
+- correlate the posting using the wallet reference and `data.Transaction.Reference`
+- recognize debits, credits, and refunds from each history amount
 
----
-
-## Event: `wallet.credited`
-
-This event is sent when value moves **into** a partner-scoped wallet.
-
-### When it is sent
-
-Typical cases include:
-
-- a partner wallet credit request
-- a refund that returns funds into the referenced wallet
-- any wallet history entry where the amount is positive
-
-### Payload Example
-
-```json
-{
-  "event": "wallet.credited",
-  "reference": "PW-ABC123",
-  "data": {
-    "Amount": 5000,
-    "Operation": "Credit",
-    "Transaction": {
-      "Amount": 5000,
-      "Fee": 0,
-      "Status": "Successful",
-      "Reference": "REV-TRF-1756747777777",
-      "ExternalReference": "TRF-1756747777777",
-      "Comment": "Refund for TRF-1756747777777"
-    },
-    "OpeningBalance": 10000,
-    "ClosingBalance": 15000,
-    "CreatedAt": "2026-09-01T13:05:00.000Z"
-  }
-}
-```
-
-### Processing Guidance
-
-Use this webhook to:
-
-- recognize successful credits or refunds
-- update customer-facing ledger balances in your own systems
-- reconcile reversal outcomes using `data.Transaction.Reference`
+`wallet.debited` and `wallet.credited` are socket broadcast events, not the
+partner webhook payload described here.
 
 ---
 

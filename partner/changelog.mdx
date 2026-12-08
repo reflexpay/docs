@@ -1,0 +1,28 @@
+---
+title: 'Changelog'
+description: 'Recent updates to the FLEX Partner API'
+---
+
+## Latest updates
+
+### Wallet API
+
+- Added endpoints to update a wallet's NIN and address, and to create a PayTag
+  for an existing wallet.
+- Wallet creation now accepts top-level PayTag, BVN, NIN, and address details.
+- Clarified that the partner wallet and its history use the wallet-service
+  account wallet.
+- Updated wallet transaction documentation for transaction fields, amount and
+  reference limits, and ISO date and timestamp filters.
+
+### Wallet webhooks
+
+- Replaced the separate `wallet.debited` and `wallet.credited` partner webhook
+  payloads with `wallet.posting`.
+- The new event groups the affected wallet, transaction, and ledger entries in
+  `data.Wallet`, `data.Transaction`, and `data.Histories`. History amounts
+  indicate direction: negative values are debits and positive values are
+  credits.
+
+See the API Reference tab and the [Wallet API guide](/partner/wallet) for
+endpoint details, request examples, and response schemas.
