@@ -1740,6 +1740,193 @@
         ]
       }
     },
+    "/partner/wallet/{reference}/lien": {
+      "post": {
+        "tags": [
+          "Partner Wallet"
+        ],
+        "summary": "Create a lien on a partner wallet",
+        "description": "Blocks the requested amount on the active referenced wallet for the wallet-service subscription account.",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Partner wallet reference"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerWalletLienRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lien created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WalletLien"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ClientIdHeader": [],
+            "ApiKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/partner/wallet/{reference}/lien/{lien}/release": {
+      "post": {
+        "tags": [
+          "Partner Wallet"
+        ],
+        "summary": "Release a pending wallet lien",
+        "description": "Releases a pending lien identified by its internal or external reference. No request body is required.",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Partner wallet reference"
+          },
+          {
+            "name": "lien",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Lien internal or external reference"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Lien released",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WalletLien"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ClientIdHeader": [],
+            "ApiKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/partner/wallet/{reference}/lien/{lien}/debit": {
+      "post": {
+        "tags": [
+          "Partner Wallet"
+        ],
+        "summary": "Debit a pending wallet lien",
+        "description": "Captures the full amount of a pending lien to the wallet-service subscription account. The lien is released before the transfer is attempted, so a failed transfer leaves it released. No request body is required.",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Partner wallet reference"
+          },
+          {
+            "name": "lien",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Lien internal or external reference"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Lien debited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WalletLien"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ClientIdHeader": [],
+            "ApiKeyHeader": []
+          }
+        ]
+      }
+    },
     "/partner/wallet/{reference}/static-account": {
       "post": {
         "tags": [
@@ -3327,6 +3514,81 @@
           },
           "offset": {
             "type": "integer"
+          }
+        }
+      },
+      "PartnerWalletLienRequest": {
+        "type": "object",
+        "required": [
+          "amount",
+          "reference"
+        ],
+        "properties": {
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 999999999
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 250
+          }
+        }
+      },
+      "WalletLien": {
+        "type": "object",
+        "description": "A hold on funds in a partner wallet for the wallet-service subscription account.",
+        "properties": {
+          "ID": {
+            "type": "integer"
+          },
+          "CreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "UpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "Wallet": {
+            "$ref": "#/components/schemas/Wallet"
+          },
+          "Destination": {
+            "$ref": "#/components/schemas/Wallet"
+          },
+          "Debit": {
+            "type": "object",
+            "nullable": true,
+            "description": "Debit transaction created when the lien is captured.",
+            "additionalProperties": true
+          },
+          "ExternalReference": {
+            "type": "string"
+          },
+          "Amount": {
+            "type": "number"
+          },
+          "Reference": {
+            "type": "string"
+          },
+          "Comment": {
+            "type": "string",
+            "nullable": true
+          },
+          "ReleasedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "Metadata": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
           }
         }
       },

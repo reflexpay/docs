@@ -23,6 +23,7 @@ These endpoints support:
 - Viewing the wallet transaction summary
 - Debiting the referenced wallet into your wallet-service subscription wallet
 - Crediting the referenced wallet from your wallet-service subscription wallet
+- Creating, releasing, and debiting liens on a referenced wallet
 - Sending P2P transfers from a referenced wallet to a PayTag recipient
 - Paying a QR code from a referenced wallet
 - Linking a withdrawal bank account and withdrawing funds
@@ -98,6 +99,15 @@ return HTTP `201`; GET and PUT endpoints return HTTP `200`.
   </Card>
   <Card title="Credit Wallet" icon="arrow-up-wide-short">
     `POST /partner/wallet/{reference}/credit` - Move funds from the wallet-service subscription wallet
+  </Card>
+  <Card title="Create Wallet Lien" icon="lock">
+    `POST /partner/wallet/{reference}/lien` - Hold funds on a referenced wallet
+  </Card>
+  <Card title="Release Wallet Lien" icon="lock-open">
+    `POST /partner/wallet/{reference}/lien/{lien}/release` - Release a pending hold
+  </Card>
+  <Card title="Debit Wallet Lien" icon="money-bill-transfer">
+    `POST /partner/wallet/{reference}/lien/{lien}/debit` - Capture a pending hold
   </Card>
   <Card title="P2P Transfer" icon="paper-plane">
     `POST /partner/wallet/{reference}/p2p` - Transfer funds from the referenced wallet to a PayTag recipient
@@ -689,6 +699,128 @@ curl --request POST \
 ### Response
 
 Returns the same wallet transaction detail structure as the debit endpoint.
+
+---
+
+## Create Wallet Lien
+
+Place a hold on funds in an active referenced wallet for the wallet-service
+subscription wallet. The source and destination wallets must be different and
+use the same currency.
+
+**Endpoint**: `POST /partner/wallet/{reference}/lien`
+
+**Path Parameters**:
+
+- `reference` (required): Partner wallet reference
+
+**Request Body**:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| amount | number | Yes | Amount to hold; greater than zero and at most 999999999 |
+| reference | string | Yes | Your external lien reference, 1-100 characters |
+| comment | string | No | Lien description, up to 250 characters |
+
+The external reference must be unique for the wallet-service subscription
+wallet.
+
+### Request Example
+
+```bash cURL
+curl --request POST \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/lien \
+  --header 'Content-Type: application/json' \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key' \
+  --data '{
+    "amount": 5000,
+    "reference": "ORDER-HOLD-1001",
+    "comment": "Funds held for order fulfillment"
+  }'
+```
+
+### Response
+
+Returns the created lien in the standard response envelope. `Reference` is the
+generated FLEX lien reference; `ExternalReference` is the reference supplied in
+the request. Use either value in the `{lien}` path parameter when releasing or
+debiting the lien.
+
+```json
+{
+  "status": true,
+  "data": {
+    "Reference": "LIEN-ABC1234567",
+    "ExternalReference": "ORDER-HOLD-1001",
+    "Amount": 5000,
+    "Comment": "Funds held for order fulfillment",
+    "ReleasedAt": null
+  }
+}
+```
+
+---
+
+## Release Wallet Lien
+
+Release a pending lien and return the held funds to the referenced wallet's
+available balance. The wallet and lien must belong to this partner and the
+wallet-service subscription account.
+
+**Endpoint**: `POST /partner/wallet/{reference}/lien/{lien}/release`
+
+**Path Parameters**:
+
+- `reference` (required): Partner wallet reference
+- `lien` (required): FLEX lien reference or your external lien reference
+
+This endpoint does not require a request body.
+
+### Request Example
+
+```bash cURL
+curl --request POST \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/lien/ORDER-HOLD-1001/release \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key'
+```
+
+### Response
+
+Returns the updated lien with `ReleasedAt` set.
+
+---
+
+## Debit Wallet Lien
+
+Capture a pending lien to the wallet-service subscription wallet. The endpoint
+debits the full lien amount; it does not accept an amount in the request.
+
+**Endpoint**: `POST /partner/wallet/{reference}/lien/{lien}/debit`
+
+**Path Parameters**:
+
+- `reference` (required): Active partner wallet reference
+- `lien` (required): FLEX lien reference or your external lien reference
+
+This endpoint does not require a request body. Ensure the source wallet has
+sufficient available funds to cover the debit and any applicable fees.
+
+### Request Example
+
+```bash cURL
+curl --request POST \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/lien/ORDER-HOLD-1001/debit \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key'
+```
+
+### Response
+
+Returns the updated lien with its `Debit` transaction. The transfer is attempted
+after the lien has been released. If the debit fails, the error is returned but
+the lien remains released; a failed debit does not recreate the hold.
 
 ---
 
