@@ -5,6 +5,20 @@ description: 'Recent updates to the FLEX Partner API'
 
 ## Latest updates
 
+### 2026-12-14T12:51:17+01:00
+
+#### Wallet liens
+
+- Added `POST /partner/wallet/{reference}/lien` to hold funds on a partner wallet.
+- Added `POST /partner/wallet/{reference}/lien/{lien}/release` to release a pending lien.
+- Added `POST /partner/wallet/{reference}/lien/{lien}/debit` to capture the full
+  lien amount to the wallet-service subscription wallet.
+- Release and debit accept either the FLEX lien reference or your external
+  reference. A debit releases the lien before attempting the transfer; if the
+  transfer fails, the lien remains released.
+
+See the [Wallet API guide](/partner/wallet) for request examples and details.
+
 ### 2026-12-08T09:10:45+01:00
 
 #### Wallet API
