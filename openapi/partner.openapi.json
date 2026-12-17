@@ -3526,7 +3526,8 @@
         "properties": {
           "amount": {
             "type": "number",
-            "exclusiveMinimum": 0,
+            "minimum": 0,
+            "exclusiveMinimum": true,
             "maximum": 999999999
           },
           "reference": {
