@@ -23,7 +23,7 @@ These endpoints support:
 - Viewing the wallet transaction summary
 - Debiting the referenced wallet into your wallet-service subscription wallet
 - Crediting the referenced wallet from your wallet-service subscription wallet
-- Creating, releasing, and debiting liens on a referenced wallet
+- Creating, retrieving, releasing, and debiting liens on a referenced wallet
 - Sending P2P transfers from a referenced wallet to a PayTag recipient
 - Paying a QR code from a referenced wallet
 - Linking a withdrawal bank account and withdrawing funds
@@ -102,6 +102,9 @@ return HTTP `201`; GET and PUT endpoints return HTTP `200`.
   </Card>
   <Card title="Create Wallet Lien" icon="lock">
     `POST /partner/wallet/{reference}/lien` - Hold funds on a referenced wallet
+  </Card>
+  <Card title="Get Pending Wallet Lien" icon="lock">
+    `GET /partner/wallet/{reference}/lien/{lien}` - Retrieve a pending hold
   </Card>
   <Card title="Release Wallet Lien" icon="lock-open">
     `POST /partner/wallet/{reference}/lien/{lien}/release` - Release a pending hold
@@ -723,7 +726,8 @@ use the same currency.
 | comment | string | No | Lien description, up to 250 characters |
 
 The external reference must be unique for the wallet-service subscription
-wallet.
+wallet. A duplicate external reference returns HTTP `400` with error code
+`E027`.
 
 ### Request Example
 
@@ -744,8 +748,8 @@ curl --request POST \
 
 Returns the created lien in the standard response envelope. `Reference` is the
 generated FLEX lien reference; `ExternalReference` is the reference supplied in
-the request. Use either value in the `{lien}` path parameter when releasing or
-debiting the lien.
+the request. Use either value in the `{lien}` path parameter when retrieving,
+releasing, or debiting the lien.
 
 ```json
 {
@@ -759,6 +763,53 @@ debiting the lien.
   }
 }
 ```
+
+---
+
+## Get Pending Wallet Lien
+
+Retrieve a pending lien on an active partner wallet. The lien must belong to
+the referenced wallet and the wallet-service subscription account. Released
+liens are not returned.
+
+**Endpoint**: `GET /partner/wallet/{reference}/lien/{lien}`
+
+**Path Parameters**:
+
+- `reference` (required): Active partner wallet reference or external reference
+- `lien` (required): FLEX lien reference or your external lien reference
+
+This endpoint does not require a request body.
+
+### Request Example
+
+```bash cURL
+curl --request GET \
+  --url https://staging-api.yourflexpay.com/v2/partner/wallet/PW-ABC123/lien/ORDER-HOLD-1001 \
+  --header 'x-client-id: your_partner_id' \
+  --header 'x-api-key: your_api_key'
+```
+
+### Response
+
+Returns HTTP `200` with the pending lien in the standard response envelope:
+
+```json
+{
+  "status": true,
+  "data": {
+    "Reference": "LIEN-ABC1234567",
+    "ExternalReference": "ORDER-HOLD-1001",
+    "Amount": 5000,
+    "Comment": "Funds held for order fulfillment",
+    "ReleasedAt": null
+  }
+}
+```
+
+An unknown wallet or a lien that is not pending or does not belong to the
+specified wallet and subscription account returns HTTP `404`. A revoked wallet
+returns HTTP `400`.
 
 ---
 

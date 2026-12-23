@@ -1793,6 +1793,83 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid request or duplicate external lien reference (E027)"
+          }
+        },
+        "security": [
+          {
+            "ClientIdHeader": [],
+            "ApiKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/partner/wallet/{reference}/lien/{lien}": {
+      "get": {
+        "tags": [
+          "Partner Wallet"
+        ],
+        "summary": "Get a pending wallet lien",
+        "description": "Retrieves a pending lien on an active partner wallet for the wallet-service subscription account. The lien can be identified by its FLEX or external reference.",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Active partner wallet reference or external reference"
+          },
+          {
+            "name": "lien",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Lien FLEX reference or external reference"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending lien",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WalletLien"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wallet has been revoked"
+          },
+          "401": {
+            "description": "Invalid partner credentials"
+          },
+          "403": {
+            "description": "Access to the environment or wallet-service subscription is unavailable"
+          },
+          "404": {
+            "description": "Wallet or pending lien not found"
           }
         },
         "security": [
